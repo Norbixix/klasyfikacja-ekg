@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+/data/
+/models/
+/runs/
+*.keras
+*.h5
+
+.env
+.env.*
+!.env.example
