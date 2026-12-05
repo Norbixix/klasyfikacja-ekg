@@ -19,7 +19,7 @@ Do testu wybraliśmy wariant ćwierćwagowy (wykładnik 0,25), ponieważ miał n
 
 ### Test
 
-Model z wykładnikiem 0,25, partią 128 i ziarnem 123 poprawnie sklasyfikował **21 488 z 21 892 uderzeń**. Uzyskał **98,15% dokładności**, **89,73% średniej czułości klas** i **90,31% macro-F1**.
+Model z wykładnikiem 0,25, partią 128 i ziarnem 123 poprawnie sklasyfikował **21 488 z 21 892 uderzeń**. W pozostałych **404 przypadkach** przewidziana klasa różniła się od etykiety testowej. Uzyskał **98,15% dokładności**, **89,73% średniej czułości klas** i **90,31% macro-F1**.
 
 | Klasa | Poprawnie rozpoznane | Wszystkie próbki | Czułość |
 | --- | ---: | ---: | ---: |
@@ -30,6 +30,15 @@ Model z wykładnikiem 0,25, partią 128 i ziarnem 123 poprawnie sklasyfikował *
 | Q | 1 591 | 1 608 | 98,94% |
 
 Najniższą czułość uzyskaliśmy dla klasy S. Model przypisał 118 z 556 uderzeń S do klasy N. W jednym przykładzie testowym model poprawnie wskazał S z wynikiem 50,0%, przy 49,9% dla N.
+
+## Interfejs użytkownika
+
+Stworzyliśmy interfejs do przeglądania przebiegów EKG i porównywania klasy przewidzianej przez model z etykietą w pliku. Aby go uruchomić, pobierz [Klasyfikator-EKG.html](Klasyfikator-EKG.html) i otwórz w przeglądarce. Działa offline.
+
+- **Import danych.** Wybierz pliki CSV lub TXT albo przeciągnij je do okna. Każdy wiersz to jedno uderzenie. Przy 188 wartościach program odczytuje ostatnią liczbę całkowitą od 0 do 4 jako etykietę MIT-BIH. Do modelu trafia pierwszych 187 próbek sygnału. Krótsze przebiegi program dopełnia zerami.
+- **Porównanie wyników.** Po wybraniu uderzenia zobaczysz jego wykres, przewidzianą klasę i procentowe wyniki modelu dla wszystkich pięciu klas. Jeśli wiersz zawiera etykietę, zobaczysz też klasę referencyjną.
+- **Analiza pomyłek.** Możesz filtrować listę według klasy przewidzianej przez model i zaznaczyć „Tylko błędnie rozpoznane”. Na przykład wybór F z tym filtrem pokazuje uderzenia przypisane przez model do F, które w danych mają inną etykietę.
+- **Nawigacja.** Strony listy zmienisz strzałkami lub wpisując numer strony i naciskając Enter.
 
 ## Podział prac
 
