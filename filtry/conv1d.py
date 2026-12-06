@@ -6,7 +6,6 @@ KERNEL_SIZE = 7
 STRIDE = 2
 PADDING = 3
 POSITIONS = 94
-OUTPUT_SIZE = POSITIONS * FILTERS
 
 
 def ports():
@@ -25,7 +24,6 @@ def ports():
 @block
 def conv1d(clock, reset, input_valid, input_ready, sample_in,
            output_valid, value_out, done, weights, biases):
-    """First Conv1D layer. Output order is position, then filter."""
     samples = [Signal(intbv(0, min=-128, max=128)) for _ in range(INPUT_SIZE)]
     calculating = Signal(False)
     write_index = Signal(intbv(0, min=0, max=INPUT_SIZE))
@@ -56,11 +54,13 @@ def conv1d(clock, reset, input_valid, input_ready, sample_in,
             accumulator.next = 0
             value_out.next = 0
         elif calculating:
+            # Zera poza brzegami sygnału
             sample_index = STRIDE * int(position) + int(tap) - PADDING
             sample = intbv(0, min=-128, max=128)
             if 0 <= sample_index and sample_index < INPUT_SIZE:
                 sample[:] = samples[sample_index]
 
+            # Bias i suma 7 iloczynów
             previous_sum = int(accumulator)
             if tap == 0:
                 previous_sum = biases[int(channel)]
@@ -70,6 +70,7 @@ def conv1d(clock, reset, input_valid, input_ready, sample_in,
             accumulator.next = total
 
             if tap == KERNEL_SIZE - 1:
+                # ReLU
                 value_out.next = 0
                 if total > 0:
                     value_out.next = total
@@ -100,7 +101,6 @@ def conv1d(clock, reset, input_valid, input_ready, sample_in,
 @block
 def max_pool2(clock, reset, input_valid, input_done, value_in,
               output_valid, value_out, done):
-    """MaxPooling1D(2), with 16 filters interleaved at each position."""
     first_values = [Signal(intbv(0, min=-(2**31), max=2**31)) for _ in range(FILTERS)]
     channel = Signal(intbv(0, min=0, max=FILTERS))
     second_position = Signal(False)
@@ -115,6 +115,7 @@ def max_pool2(clock, reset, input_valid, input_done, value_in,
             value_out.next = 0
         elif input_valid:
             if second_position:
+                # Maksimum z dwóch pozycji tego samego filtru
                 previous = first_values[channel]
                 if value_in > previous:
                     value_out.next = value_in

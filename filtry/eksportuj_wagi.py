@@ -15,6 +15,7 @@ def export(model, output):
         if (layer["padding"], layer["strides"], layer["activation"]) != ("same", [2], "relu"):
             raise ValueError("Oczekiwano Conv1D z padding='same', stride=2 i ReLU.")
         with h5py.File(io.BytesIO(archive.read("model.weights.h5")), "r") as weights:
+            # Wagi i biasy pierwszej warstwy Conv1D
             first_conv = weights["layers/conv1d/vars"]
             kernel = first_conv["0"][:].astype(np.float64)
             bias = first_conv["1"][:].astype(np.float64)
@@ -23,9 +24,11 @@ def export(model, output):
     if not np.isfinite(kernel).all() or not np.isfinite(bias).all():
         raise ValueError("Wagi i biasy muszą mieć skończone wartości.")
 
+    # Skale kwantyzacji
     input_scale = 1 / 127
     weight_scale = float(np.max(np.abs(kernel))) / 127 or 1.0
     output_scale = input_scale * weight_scale
+    # Jeden filtr na wiersz w JSON-ie
     weights_q = np.rint(kernel[:, 0, :].T / weight_scale).clip(-127, 127).astype(int)
     bias_q = np.rint(bias / output_scale)
     max_products = 7 * 128 * 127

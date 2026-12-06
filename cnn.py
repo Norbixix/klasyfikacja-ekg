@@ -1,26 +1,17 @@
 import argparse
 import json
 import shutil
-import tempfile
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import tensorflow as tf
-from sklearn.metrics import (
-    accuracy_score,
-    balanced_accuracy_score,
-    confusion_matrix,
-    f1_score,
-    precision_recall_fscore_support,
-)
 from sklearn.model_selection import train_test_split
 from sklearn.utils.class_weight import compute_class_weight
 
+from najlepsze_parametry_cnn import argumenty_oceny, ocen
 from odczyt import KLASY, wczytaj_ekg
+from wyniki import argumenty_danych, katalog_wynikow, metryki
 
-PROJEKT = Path(__file__).resolve().parent
-NAZWY_KLAS = ("N", "S", "V", "F", "Q")
 METRYKI = ["accuracy", "balanced_accuracy", "macro_f1"]
 PARAMETRY = ["batch", "wykladnik_wag", "limit_epok"]
 
@@ -38,14 +29,6 @@ def zbuduj_model():
     ])
 
 
-def metryki(y, pred):
-    return {
-        "accuracy": accuracy_score(y, pred),
-        "balanced_accuracy": balanced_accuracy_score(y, pred),
-        "macro_f1": f1_score(y, pred, labels=KLASY, average="macro", zero_division=0),
-    }
-
-
 class ZapisWalidacji(tf.keras.callbacks.Callback):
     def __init__(self, walidacja, batch, limity, katalog):
         super().__init__()
@@ -60,6 +43,7 @@ class ZapisWalidacji(tf.keras.callbacks.Callback):
         epoka = epoch + 1
         pred = self.model.predict(self.x, batch_size=self.batch, verbose=0).argmax(axis=1)
         wyniki = metryki(self.y, pred)
+        # Ocena epoki ze średniej trzech metryk
         wynik = float(np.mean(list(wyniki.values())))
         if logs is not None:
             logs.update({f"val_{nazwa}": wartosc for nazwa, wartosc in wyniki.items()})
@@ -104,20 +88,12 @@ def ucz_wariant(trening, walidacja, ziarno, batch, limity, wagi_klas, katalog):
     return zapis.wyniki
 
 
-def katalog_wynikow(sciezka, przedrostek):
-    if sciezka is not None:
-        sciezka.mkdir(parents=True)
-        return sciezka
-    glowny = PROJEKT / "runs"
-    glowny.mkdir(exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix=przedrostek, dir=glowny))
-
-
 def ucz(args):
     tf.config.threading.set_intra_op_parallelism_threads(4)
     tf.config.threading.set_inter_op_parallelism_threads(1)
     tf.config.experimental.enable_op_determinism()
     x, y = wczytaj_ekg(args.dane / "mitbih_train.csv")
+    # Ten sam podział danych dla wszystkich treningów
     x_tr, x_val, y_tr, y_val = train_test_split(
         x, y, test_size=0.15, random_state=42, stratify=y
     )
@@ -129,6 +105,7 @@ def ucz(args):
     for ziarno in args.ziarna:
         for batch in args.batche:
             for wykladnik in args.wykladniki:
+                # Wagi klas w funkcji straty
                 wagi = wagi_pelne ** wykladnik
                 wagi /= np.mean(wagi[y_tr])
                 podkatalog = katalog / f"ziarno_{ziarno}_batch_{batch}_wagi_{wykladnik}"
@@ -145,7 +122,11 @@ def ucz(args):
                     })
                 pd.DataFrame(proby).to_csv(katalog / "proby.csv", index=False)
 
-    tabela = pd.DataFrame(proby)
+    zapisz_ranking(pd.DataFrame(proby), katalog)
+
+
+def zapisz_ranking(tabela, katalog):
+    # Średnie wyniki z różnych ziaren
     grupy = tabela.groupby(PARAMETRY)
     ranking = (
         grupy[["wynik", *METRYKI]].mean()
@@ -168,47 +149,6 @@ def ucz(args):
     print(f"Wybrany model: {katalog / 'najlepszy.keras'}")
 
 
-def ocen(args):
-    x, y = wczytaj_ekg(args.dane / "mitbih_test.csv")
-    model = tf.keras.models.load_model(args.model, compile=False)
-    prawdopodobienstwa = model.predict(x, batch_size=128, verbose=0)
-    pred = prawdopodobienstwa.argmax(axis=1)
-    wyniki = metryki(y, pred)
-    macierz = pd.DataFrame(
-        confusion_matrix(y, pred, labels=KLASY), index=NAZWY_KLAS, columns=NAZWY_KLAS
-    )
-    precyzja, czulosc, f1, liczebnosc = precision_recall_fscore_support(
-        y, pred, labels=KLASY, zero_division=0
-    )
-    klasy = pd.DataFrame({
-        "klasa": NAZWY_KLAS, "precyzja": precyzja, "czulosc": czulosc,
-        "f1": f1, "liczebnosc": liczebnosc,
-    })
-    katalog = katalog_wynikow(args.wyniki, "ocena_")
-    pd.DataFrame([{"model": str(args.model), "liczebnosc": len(y), **wyniki}]).to_csv(
-        katalog / "metryki.csv", index=False
-    )
-    klasy.to_csv(katalog / "metryki_klas.csv", index=False)
-    macierz.to_csv(katalog / "macierz_pomylek.csv", index_label="klasa_rzeczywista")
-
-    print("Przykładowe predykcje")
-    for klasa in np.unique(y):
-        indeks = np.flatnonzero(y == klasa)[0]
-        wyniki_probki = ", ".join(
-            f"{nazwa}: {p:.1%}" for nazwa, p in zip(NAZWY_KLAS, prawdopodobienstwa[indeks])
-        )
-        print(f"Wiersz {indeks + 1} | etykieta {NAZWY_KLAS[klasa]} | "
-              f"predykcja {NAZWY_KLAS[pred[indeks]]} | {wyniki_probki}")
-
-    print(f"\nWyniki testowe ({len(y)} przykładów)")
-    print(f"Dokładność           {wyniki['accuracy']:.2%}")
-    print(f"Średnia czułość klas {wyniki['balanced_accuracy']:.2%}")
-    print(f"Macro-F1             {wyniki['macro_f1']:.4f}")
-    print("\nMacierz pomyłek (wiersze: etykiety, kolumny: predykcje)")
-    print(macierz.to_string())
-    print(f"\nPliki oceny: {katalog}")
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Trening, strojenie i ocena sieci 1D CNN dla EKG.")
     tryby = parser.add_subparsers(dest="tryb", required=True)
@@ -217,16 +157,12 @@ def main(argv=None):
     trening.add_argument("--batche", nargs="+", type=int, default=[128, 256, 512])
     trening.add_argument("--epoki", nargs="+", type=int, default=[10, 20, 30])
     trening.add_argument("--wykladniki", nargs="+", type=float, default=[0, 0.25, 0.5])
+    argumenty_danych(trening)
 
     ocena = tryby.add_parser("ocen", help="Oceń zapisany model na zbiorze testowym.")
-    ocena.add_argument("--model", type=Path, default=PROJEKT / "najlepsze_parametry_cnn.keras")
-    for tryb in (trening, ocena):
-        tryb.add_argument("--dane", type=Path, default=PROJEKT / "data")
-        tryb.add_argument("--wyniki", type=Path, help="Nowy katalog wyników (domyślnie w runs/).")
+    argumenty_oceny(ocena)
 
     args = parser.parse_args(argv)
-    if args.wyniki is not None and args.wyniki.exists():
-        parser.error("--wyniki musi wskazywać nowy katalog.")
     if args.tryb == "ocen":
         ocen(args)
         return
